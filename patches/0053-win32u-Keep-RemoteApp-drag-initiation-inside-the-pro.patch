@@ -1,0 +1,91 @@
+From ae4777863e28eaa1f0140a016e898547e91ecff4 Mon Sep 17 00:00:00 2001
+From: mstsc-wine <mstsc-wine@localhost>
+Date: Wed, 23 Dec 2026 00:00:13 -0500
+Subject: [PATCH 53/53] win32u: Keep RemoteApp drag initiation inside the
+ proxy.
+
+Account for the exclusive rectangle edges when the proxy synthesizes a caption press. Anchor the drag at the restored pointer so the warp itself does not move the window.
+---
+ dlls/win32u/defwnd.c         |  4 ++++
+ dlls/win32u/input.c          | 29 ++++++++++++++++++++++++++++-
+ dlls/win32u/win32u_private.h |  1 +
+ 3 files changed, 33 insertions(+), 1 deletion(-)
+
+diff --git a/dlls/win32u/defwnd.c b/dlls/win32u/defwnd.c
+index 885af18..c458a0e 100644
+--- a/dlls/win32u/defwnd.c
++++ b/dlls/win32u/defwnd.c
+@@ -693,6 +693,10 @@ static void sys_command_size_move( HWND hwnd, WPARAM wparam )
+ 
+     pt.x = (short)LOWORD(msg_pos);
+     pt.y = (short)HIWORD(msg_pos);
++    /* A RemoteApp proxy restores the pointer after synthesizing the
++     * caption press. The warp is not part of the user's drag. */
++    if (syscommand == SC_MOVE && hittest == HTCAPTION && is_rail_drag_window( hwnd ))
++        NtUserGetCursorPos( &pt );
+     capture_point = pt;
+     NtUserClipCursor( NULL );
+ 
+diff --git a/dlls/win32u/input.c b/dlls/win32u/input.c
+index c86a357..1692e77 100644
+--- a/dlls/win32u/input.c
++++ b/dlls/win32u/input.c
+@@ -701,15 +701,42 @@ UINT WINAPI NtUserSendInput( UINT count, INPUT *inputs, int size )
+     return i;
+ }
+ 
++BOOL is_rail_drag_window( HWND hwnd )
++{
++    WCHAR buffer[ARRAY_SIZE(u"RAIL_WINDOW") + 1];
++    UNICODE_STRING name = { 0, sizeof(buffer), buffer };
++
++    return hwnd && is_current_thread_window( hwnd ) && (get_window_long( hwnd, GWL_EXSTYLE ) & WS_EX_LAYERED) &&
++           NtUserGetClassName( hwnd, FALSE, &name ) && !wcscmp( buffer, u"RAIL_WINDOW" );
++}
++
++/* RemoteApp clamps the synthetic press that starts a local drag to the
++ * proxy rectangle, treating the right and bottom edges as inclusive. */
++static void adjust_rail_drag_point( INT *x, INT *y )
++{
++    HWND hwnd;
++    RECT rect;
++
++    if (!(NtUserGetKeyState( VK_LBUTTON ) & 0x8000)) return;
++    hwnd = NtUserGetForegroundWindow();
++    if (!is_rail_drag_window( hwnd )) return;
++    if (!get_window_rect( hwnd, &rect, get_thread_dpi() ) || IsRectEmpty( &rect )) return;
++    if (*x < rect.left || *x > rect.right || *y < rect.top || *y > rect.bottom) return;
++    if (*x == rect.right) --*x;
++    if (*y == rect.bottom) --*y;
++}
++
+ /***********************************************************************
+  *	     NtUserSetCursorPos (win32u.@)
+  */
+ BOOL WINAPI NtUserSetCursorPos( INT x, INT y )
+ {
+-    RECT rect = {x, y, x, y};
++    RECT rect;
+     BOOL ret;
+     INT prev_x, prev_y, new_x, new_y;
+ 
++    adjust_rail_drag_point( &x, &y );
++    SetRect( &rect, x, y, x, y );
+     rect = map_rect_virt_to_raw( rect, get_thread_dpi() );
+     SERVER_START_REQ( set_cursor )
+     {
+diff --git a/dlls/win32u/win32u_private.h b/dlls/win32u/win32u_private.h
+index 71b4976..846a5eb 100644
+--- a/dlls/win32u/win32u_private.h
++++ b/dlls/win32u/win32u_private.h
+@@ -94,6 +94,7 @@ extern HWND get_focus(void);
+ extern DWORD get_input_state(void);
+ extern DWORD get_last_input_time(void);
+ extern BOOL get_async_keyboard_state( BYTE state[256] );
++extern BOOL is_rail_drag_window( HWND hwnd );
+ extern BOOL set_capture_window( HWND hwnd, UINT gui_flags, HWND *prev_ret );
+ extern BOOL set_foreground_window( HWND hwnd, BOOL mouse, BOOL force );
+ extern BOOL set_active_window( HWND hwnd, HWND *prev, BOOL mouse, BOOL focus, DWORD new_active_thread_id );
+-- 
+2.47.3
+

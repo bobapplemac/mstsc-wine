@@ -109,6 +109,9 @@ Arguments go to mstsc as on Windows (`/v:host`, `/f`, `/w:… /h:…`, `file.rdp
 to `.rdp` files are converted). `mstsc /?` shows mstsc's own help, and `mstsc --help` shows
 the launcher's.
 
+- **Experimental RemoteApp.** Open a trusted published app’s `.rdp` file directly.
+  The launcher registers the session manager during prefix setup and upgrades. See the
+  [RemoteApp instructions](REMOTEAPP.md) for isolation and testing.
 - **No FUSE?** Use `./mstsc-wine-x86_64.AppImage --appimage-extract-and-run /v:server01`, or
   unpack the tarball (`tar -I zstd -xf mstsc-wine-*-x86_64.tar.zst`) and run
   `MSTSC-Wine.AppDir/AppRun`.

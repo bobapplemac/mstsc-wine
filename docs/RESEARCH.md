@@ -537,3 +537,226 @@ CredSSP exists (ADR-0015). The certificate prompt itself works (EXP-026), includ
 - **Open (I).** Composing input method servers (ibus engines with dead keys, fcitx) still
   hide consumed keys from Windows applications. Doing better needs deciding, per key,
   whether the server will forward it, which the XIM protocol only tells asynchronously.
+
+## R-034 RemoteApp startup and the session manager (V/I/H)
+
+- **V** — EXP-076, client matching R-001. The reduced issue #3 file fails before
+  loopback accept. Wine reports missing local server class
+  `{1B462D7B-72D8-4544-ACC1-D84E5B9A8A14}`. Registering mstsc.exe starts it
+  with `-Embedding` and it registers that class. Marshalling interface
+  `{A0B2DD9A-7F53-4E65-8547-851952EC8C96}` then fails with 0x80004002.
+- **V** — mstsc.exe embeds MsRdpSessionManager 1.0 with IMsRdpSessionManager,
+  GetProcessId and StartRemoteApplication. Registering its type library and
+  Wine's universal automation proxy (ADR-0057) permits RPC, the file consent and
+  RemoteApp publisher dialogs, and a loopback connection. No local rdpinit.exe
+  or rdpshell.exe was added.
+- **I** — This explains the matching symptom locally. The reporter's exact failure
+  needs confirmation. Microsoft defines [alternate shell](https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/clients/rdp-files)
+  as a remote-session program. The [RAIL protocol](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-rdperp/3aa1de2c-6353-4cc8-b33a-8907ca386c67)
+  integrates remote windows locally.
+- **H** — Further issues may arise at app execution or window integration. Run
+  the [live comparison](REMOTEAPP.md) before making support claims.
+
+## R-035 Standalone RemoteApp lab (V/H)
+
+- **V** — EXP-077 uses a Windows guest only as the disposable RDP endpoint.
+  The Linux client remains genuine MSTSC under Wine. QEMU's restricted network
+  exposes only a loopback TCP forward on the host. The listening port alone does
+  not prove Windows accepts an RDP connection.
+- **H** — A standalone Notepad alias in TSAppAllowList may reproduce the
+  reporter's RemoteApp Tool environment. This is an experimental configuration.
+  [Microsoft's brokerless RDS guidance](https://learn.microsoft.com/en-us/troubleshoot/windows-server/remote/install-rds-host-role-service-without-connection-broker)
+  excludes RemoteApp from the standard brokerless deployment. If desktop works
+  but the alias fails, verify the same file on native Windows before assigning
+  the failure to Wine.
+
+## R-036 RemoteApp high contrast settings (V/I)
+
+- **V** — EXP-077. After certificate verification the guest showed rdpinit.exe
+  and rdpshell.exe in the RDP session. No Notepad process was visible at the
+  time of inspection. The client faulted reading address zero in mstscax.dll
+  at RVA 0x50b897 (R-001 client).
+- **V** — The call at RVA 0x50b7b2 imports SystemParametersInfoW via IAT RVA
+  0x6714d0 with action 66 (SPI_GETHIGHCONTRAST) and size 16. On success the
+  client measures the UTF-16 string from the structure's pointer field. The
+  faulting comparison had a null base and zero index.
+- **V** — Running [the native probe](../tests/remoteapp/check-high-contrast.ps1)
+  in the Server 2022 console returned true, size 16, flags 126 and a non-null
+  zero-length string. Packaged Wine source, dlls/win32u/sysparams.c,
+  explicitly sets lpszDefaultScheme to NULL and returns true.
+- **I** — This difference explains the crash. Next reproduce on unmodified
+  Wine 11.0 with a PE fixture, verify against the packaged build, and test a
+  stable empty wide string on the successful path. Retest the live app before
+  inferring that this is the last blocker. No Wine source change in EXP-077.
+
+## R-037 High contrast fix and RemoteApp window visibility (V/I/H)
+
+- **V** — EXP-078. One x64 PE diagnostic returned success on all three targets.
+  Server 2022 reported flags 126 and an empty string. Unmodified Wine 11.0 and
+  the 46-patch package reported flags 0 and NULL. The new regression fixture
+  returned 2 on baseline and 0 with patch 0047. See ADR-0058.
+- **V** — With only the win32u module rebuilt in a private copy of the 46-patch
+  AppDir and the session manager registered, the same Notepad file reached an
+  authenticated session. The server showed notepad.exe, rdpinit.exe and
+  rdpshell.exe in one RDP session. The client created an Untitled - Notepad
+  (Remote) window of class RAIL_WINDOW, 960 by 579 pixels.
+- **V** — X11 initially reported IsUnMapped. Mapping it manually did not paint
+  content. After starting Metacity, a Windows-side probe still found
+  IsWindowVisible false, IsIconic false, style 0x060f0000, extended style
+  0x80100. ShowWindowAsync(SW_SHOWNOACTIVATE) changed visibility to true but
+  produced no usable content. With this manual intervention, typing three
+  letters changed the remote title to *Untitled and Ctrl+Z restored Untitled.
+  Alt+F created another hidden RAIL window at menu coordinates, dismissed
+  with Escape. Resizing did not restore visible content. Alt+F4 closed the
+  unmodified test document and the RDP connection ended.
+- **I** — The null dereference is resolved for this run. The next investigation
+  starts at showing and painting layered RemoteApp windows.
+- **H** — Compare a fresh connection with a window manager running from the
+  start and the first window show and layered update calls against Windows.
+  The measurements do not yet identify the reason for the hidden window.
+
+## R-038 RemoteApp layered updates (V/I)
+
+- **V** — EXP-080. Starting with Metacity already running still produced a
+  hidden Notepad window. MSTSC called UpdateLayeredWindow with flags 0x22
+  for four initial windows. All four calls failed on patch level 0047.
+  Wine 11.0 rejected the additional 0x20 bit with error 87. The same x64
+  probe on Server 2022 succeeded and left the window hidden.
+- **V** — After patch 0048 all four calls succeeded. With a manual
+  ShowWindowAsync(SW_SHOWNOACTIVATE) on just the Notepad RAIL window,
+  the text area, menus, title and status bar rendered. Typing a short test
+  string displayed it in Notepad and undo restored the original document.
+  The startup dialog remained open.
+- **I** — The flag validation prevented the initial image from reaching Wine's
+  existing renderer. Successful painting alone does not establish correct
+  startup or window visibility.
+
+## R-039 RemoteApp queries DWM cloaking (V/I)
+
+- **V** — Before the first image update for each RAIL window, MSTSC queried
+  DwmGetWindowAttribute with attribute 14 (DWMWA_CLOAKED) and a DWORD output.
+  Wine returned E_NOTIMPL. This happened with and without patch 0048.
+- **V** — The same PE probe on native Server 2022 returned S_OK and zero
+  for both hidden and shown layered windows. The query rejected two bytes
+  with E_INVALIDARG, accepted eight bytes and returned zero. Wine 11.0
+  returned E_NOTIMPL. Patch 0049 matches these native checks.
+- **I** — A hidden window may still be uncloaked. IsWindowVisible does not
+  determine the DWMWA_CLOAKED flags.
+- **V** — With 0049 the live query succeeded, but the Notepad window
+  remained hidden and the connection progress dialog stayed visible.
+
+## R-040 RemoteApp startup depends on a taskbar notification (V/I)
+
+- **V** — On 0049, SetWindowPos succeeded. The client's diagnostic events
+  then identified MarkFullscreenWindow failure followed by failures in
+  UpdateFullScreenProperty, UpdateWindowPosition and WindowCreateHelper.
+- **V** — On the same hidden window, clearing, setting and clearing the
+  fullscreen hint returned E_NOTIMPL three times on Wine 11.0 and S_OK
+  three times on Windows Server 2022. With patch 0050 added to 0049,
+  Notepad became visible automatically and the progress window hid.
+- **I** — MSTSC requires the taskbar call to succeed before it proceeds to
+  show the window. This experiment does not establish whether 0049 is
+  independently necessary or whether the host taskbar obeys the hint.
+
+## R-041 Concurrent applications from the AppImage (V/I)
+
+- **V** — With the same prefix, server and account, two separate invocations
+  produced two usable top-level windows. The VM reported Notepad, Character
+  Map and rdpshell in the same session. The same client port remained
+  connected after closing and reopening the first application.
+- **V** — The second app and relaunch each showed a publisher warning.
+  Neither required another login or certificate prompt. Character Map
+  accepted an additional selection while Notepad was closed.
+- **I** — The client reused the existing RemoteApp session. Multi-server
+  behavior, brokered deployments and a normal FUSE mount remain unverified.
+
+## R-042 Default RemoteApp registration and desktop coexistence (V/I)
+
+- **V** — Direct file launch produced two session manager RPC replies in
+  a new prefix and after migration from format 2 without explicit setup.
+- **V** — The upgraded lab prefix connected to a regular desktop with
+  the client-side prompt setting. After desktop sign-out, both published
+  app files opened using the same prefix (EXP-087 and EXP-088).
+- **I** — Registration is compatible with this client's desktop path.
+  These checks do not establish simultaneous desktop and RemoteApp
+  sessions or compatibility with other client builds.
+
+## R-043 Maximized desktop resize loop and stale text (V/I)
+
+- **V** — On the 0050 package, the remote editor displayed an old caret
+  in place of letters. A local X expose left it stale. Selecting the text
+  or restoring the RDP window revealed the correct characters.
+- **V** — Metacity kept the maximized X window at 1280×768. Wine sent
+  thousands of identical position updates from a 1032×734 outer rectangle
+  to 1288×802. MSTSC reapplied a 1024×700 client area. Wine repeatedly
+  replaced the drawing surface. Restoring stopped the oscillation.
+- **V** — Stock Wine could not load MSTSC's MUI. A standalone Win32 window
+  correcting oversized maximized WM_SIZE notifications reproduced the
+  size loop on stock Wine under Metacity (EXP-090).
+- **I** — Frequent surface replacement can lose incremental drawing updates.
+  The baseline fixture isolates the geometry loop, not the RDP protocol.
+- **V** — With 0051, the same live desktop sent one geometry correction
+  per maximization. The first and redrawn glyph images matched across 21
+  lines including six after a restore/maximize cycle (EXP-091).
+- **V** — The rebuilt AppImage without tracing passed the original line
+  and all twelve varied lines under the same maximized conditions. The
+  0050 package had displayed gaps on five of those twelve lines.
+
+## R-044 Multi-window RemoteApp checks after patch 0051 (V/I)
+
+- **V** — Two independent Notepad instances and Character Map shared one
+  RDP connection. Both editors maximized and restored their own positions
+  and sizes after manual resizing. All six thresholded text comparisons
+  matched after selection and redraw (EXP-094).
+- **V** — Character Map reported equal minimum and maximum sizes. It
+  accepted minimize and restore through the window manager. After a
+  single large title-bar drag from near the left edge to the right edge,
+  a click on its minimize button left the window visible on both 0050
+  and 0051. A shorter reposition on 0051 restored button operation.
+- **I** — The missed button click predates 0051. Its cause needs separate
+  testing of pointer coordinates during RemoteApp moves.
+
+## R-045 RemoteApp clicks after large drags (V/I)
+
+- **V** — On the 0051 client, a published Win32 crosshair probe reported
+  a guest client origin of (−125,38) and a click at screen (201,188).
+  This was client (326,150). The visible target was client (200,150).
+  Wine requested x = −126 and Metacity moved the window to x = 0.
+  The 126-pixel discrepancy accounts for this miss (EXP-096).
+- **V** — The baseline reproduction uses Win32 fixtures because the
+  unmodified runtime cannot launch this MSTSC build (EXP-089). A layered
+  caption drag under Metacity skipped WM_MOVING. Patch 0052 delivered it
+  and honored the rectangle edited by the fixture. Without the second
+  patch the live test still failed intermittently (EXP-097 and EXP-098).
+- **V** — A rightward jump took the cursor outside the proxy. MSTSC
+  warped it to x = 496 for a window covering [24,496), injected a press
+  and restored it to x = 919. The desktop received the press. Moving the
+  boundary point to 495 let the proxy start SC_MOVE. On a return drag
+  above a second app the boundary adjustment alone still failed.
+- **V** — With the pointer restored before SC_MOVE, baseline Wine counted
+  an extra 250 pixels in the edge fixture. Sampling the current pointer
+  for a layered RAIL_WINDOW caption move eliminated that displacement.
+  With both patches, Character Map returned to the expected position
+  over Notepad on all five round trips (EXP-099).
+- **I** — A same-thread window under the restored pointer can deliver
+  a motion event that the move loop counts against the synthetic press.
+  The difference between empty and occupied destinations supports this
+  interpretation. The exact scheduling of input across RDP is unverified.
+  The right-edge workaround is specific to this client. The corresponding
+  bottom edge has fixture coverage only. Other window managers, native
+  Wayland and mixed-DPI displays remain untested.
+- **V** — The rebuilt AppImage repeated the result without tracing.
+  All nine post-drag character selections matched, including a gradual
+  drag and the return after restoring the window (EXP-101).
+
+## R-046 Desktop input after RemoteApp drag changes (V/I)
+
+- **V** — The 0053 desktop retest passed the original repaint comparison,
+  window movement, input and reconnect checks (EXP-102).
+- **V** — On both 0051 and 0053, an automated Ctrl+A after restoring
+  the minimized desktop could miss while the focus query returned no
+  window title. At each of three delays the repeat with the desktop
+  focused selected the text. Synchronizing activation and allowing
+  focus to settle also worked on both builds.
+- **I** — The observed focus timing predates the drag fixes. Coverage
+  was limited to a single X11 display under Metacity.

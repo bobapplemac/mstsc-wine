@@ -1,0 +1,38 @@
+From 7179772ce707dde29976a5ab50fe58877fdeb04f Mon Sep 17 00:00:00 2001
+From: mstsc-wine <mstsc-wine@localhost>
+Date: Tue, 22 Dec 2026 19:26:56 -0500
+Subject: [PATCH 47/47] win32u: Return an empty high contrast scheme instead of
+ NULL.
+
+On Server 2022 with high contrast disabled, SPI_GETHIGHCONTRAST
+returns a pointer to an empty wide string. Clients including RemoteApp
+measure that string after a successful query without checking for NULL.
+
+Keep the current flags and return a buffer with static lifetime.
+---
+ dlls/win32u/sysparams.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/dlls/win32u/sysparams.c b/dlls/win32u/sysparams.c
+index eee8149..3bd9536 100644
+--- a/dlls/win32u/sysparams.c
++++ b/dlls/win32u/sysparams.c
+@@ -6475,13 +6475,14 @@ BOOL WINAPI NtUserSystemParametersInfo( UINT action, UINT val, void *ptr, UINT w
+ 
+     case SPI_GETHIGHCONTRAST:
+     {
++        static WCHAR empty_scheme[1];
+         HIGHCONTRASTW *high_contrast = ptr;
+ 	WARN("SPI_GETHIGHCONTRAST not fully implemented\n");
+ 	if (high_contrast && high_contrast->cbSize == sizeof(HIGHCONTRASTW))
+ 	{
+ 	    /* Indicate that no high contrast feature available */
+ 	    high_contrast->dwFlags = 0;
+-	    high_contrast->lpszDefaultScheme = NULL;
++	    high_contrast->lpszDefaultScheme = empty_scheme;
+             ret = TRUE;
+ 	}
+ 	break;
+-- 
+2.47.3
+

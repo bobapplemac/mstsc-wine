@@ -1,0 +1,32 @@
+From 20323867285a16c78c05e42c9fcaf30741d3651c Mon Sep 17 00:00:00 2001
+From: mstsc-wine <mstsc-wine@localhost>
+Date: Tue, 22 Dec 2026 19:44:17 -0500
+Subject: [PATCH 49/49] dwmapi: Report uncloaked windows for DWMWA_CLOAKED.
+
+Wine does not implement window cloaking. Return a zero flag mask for
+both shown and hidden windows as observed on Server 2022, and reject
+undersized output buffers.
+---
+ dlls/dwmapi/dwmapi_main.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/dlls/dwmapi/dwmapi_main.c b/dlls/dwmapi/dwmapi_main.c
+index 4b881b4..cce41a5 100644
+--- a/dlls/dwmapi/dwmapi_main.c
++++ b/dlls/dwmapi/dwmapi_main.c
+@@ -195,6 +195,12 @@ HRESULT WINAPI DwmGetWindowAttribute(HWND hwnd, DWORD attribute, PVOID pv_attrib
+         return E_HANDLE;
+ 
+     switch (attribute) {
++    case DWMWA_CLOAKED:
++        if (!pv_attribute || size < sizeof(DWORD)) return E_INVALIDARG;
++        /* Wine doesn't cloak windows. A hidden window is not a cloaked one. */
++        *(DWORD *)pv_attribute = 0;
++        return S_OK;
++
+     case DWMWA_EXTENDED_FRAME_BOUNDS:
+     {
+         RECT *rect = (RECT *)pv_attribute;
+-- 
+2.47.3
+

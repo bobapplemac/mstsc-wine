@@ -10,6 +10,7 @@
 #   mstsc run [mstsc args...]           same as above
 #   mstsc exec PROGRAM [args...]        run an arbitrary program in the prefix (dev/test)
 #   mstsc init                          create/update the private prefix now
+#   mstsc --enable-remoteapp           repair RemoteApp registration (automatic on setup)
 #   mstsc import DIR                    development: import Microsoft files from DIR
 #   mstsc doctor [--paths]              diagnostics (redacted; --paths shows full paths)
 #   mstsc --version                     versions of every bundled component (no secrets)
@@ -198,7 +199,7 @@ components_id() {
     [[ -f $COMPONENTS/manifest.sha256 ]] && sha256sum < "$COMPONENTS/manifest.sha256" | cut -c1-16 || echo none
 }
 STATE_FILE() { echo "$WINEPREFIX/.mstsc-wine-state"; }
-wanted_state() { echo "format=2 runtime=$(runtime_id) components=$(components_id) dpi=$EFFECTIVE_DPI"; }
+wanted_state() { echo "format=3 runtime=$(runtime_id) components=$(components_id) dpi=$EFFECTIVE_DPI"; }
 prefix_current() { [[ -f $WINEPREFIX/system.reg && -f $(STATE_FILE) && $(cat "$(STATE_FILE)") == "$(wanted_state)" ]]; }
 
 with_lock() {   # run "$@" holding the per-application lock
@@ -242,6 +243,8 @@ do_init() {
     install_components
     configure_dpi
     configure_fonts
+    # Development prefixes can be initialized before importing the client.
+    if [[ -f "$(sys32)/mstsc.exe" ]]; then register_remoteapp; fi
     "$RT_WINESERVER" -w
     local tmp; tmp=$(mktemp "$WINEPREFIX/.mstsc-wine-state.XXXX")
     wanted_state > "$tmp"; mv -f "$tmp" "$(STATE_FILE)"
@@ -252,6 +255,38 @@ ensure_prefix() {   # cheap check without the lock; re-check under it
     with_lock ensure_prefix_locked
 }
 ensure_prefix_locked() { prefix_current || do_init; }
+
+remoteapp_reg() {
+    local key=$1
+    shift
+    "$RT_WINE" reg add "HKCR\\$key" /f "$@" >>"$LOG" 2>&1 ||
+        die "RemoteApp registration failed (see $(redact "$LOG"))"
+}
+
+enable_remoteapp_locked() {
+    ensure_prefix_locked
+    [[ -f "$(sys32)/mstsc.exe" ]] || die "RemoteApp requires the Microsoft client components"
+    new_log remoteapp
+    register_remoteapp
+}
+
+register_remoteapp() {
+    # mstsc.exe embeds the session manager type library. Wine can marshal its
+    # automation-compatible interface between processes using the universal proxy.
+    local exe='C:\windows\system32\mstsc.exe'
+    local clsid='{1B462D7B-72D8-4544-ACC1-D84E5B9A8A14}'
+    local iid='{A0B2DD9A-7F53-4E65-8547-851952EC8C96}'
+    local libid='{9C757116-4367-4DA9-AC0E-6C6577AD5560}'
+    local proxy='{00020424-0000-0000-C000-000000000046}'
+
+    # Publish the class last so a failed interface setup doesn't enable activation.
+    remoteapp_reg "TypeLib\\$libid\\1.0\\0\\win64" /ve /d "$exe"
+    remoteapp_reg "Interface\\$iid\\TypeLib" /ve /d "$libid"
+    remoteapp_reg "Interface\\$iid\\TypeLib" /v Version /d 1.0
+    remoteapp_reg "Interface\\$iid\\ProxyStubClsid32" /ve /d "$proxy"
+    remoteapp_reg "CLSID\\$clsid\\LocalServer32" /ve /d "$exe"
+    echo "RemoteApp registration complete" >>"$LOG"
+}
 
 cmd_init() { setup_env; with_lock do_init; }
 
@@ -522,6 +557,10 @@ cmd_integrate() {
 }
 
 case "${1:-}" in
+    --enable-remoteapp)
+        [[ $# == 1 ]] || die "usage: mstsc --enable-remoteapp"
+        setup_env
+        with_lock enable_remoteapp_locked;;
     init) shift; cmd_init "$@";;
     import) shift; cmd_import "$@";;
     run) shift; cmd_run "$@";;
@@ -531,6 +570,6 @@ case "${1:-}" in
     --wine-tool) shift; cmd_wine_tool "$@";;
     --integrate) shift; cmd_integrate install "$@";;
     --unintegrate) shift; cmd_integrate uninstall "$@";;
-    -h|--help|--mstsc-wine-help|help) sed -n '2,33p' "$SELF";;
+    -h|--help|--mstsc-wine-help|help) sed -n '2,34p' "$SELF";;
     *) cmd_run "$@";;
 esac

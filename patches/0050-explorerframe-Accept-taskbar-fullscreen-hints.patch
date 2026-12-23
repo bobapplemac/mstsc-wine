@@ -1,0 +1,30 @@
+From f92036cf12d63babd5d053bf5fd7e6dbfd0a83ea Mon Sep 17 00:00:00 2001
+From: mstsc-wine <mstsc-wine@localhost>
+Date: Tue, 22 Dec 2026 22:25:33 -0500
+Subject: [PATCH 50/50] explorerframe: Accept taskbar fullscreen hints.
+
+MSTSC aborts RemoteApp window creation when MarkFullscreenWindow returns E_NOTIMPL. Accept the hint and leave stacking to the host window manager.
+---
+ dlls/explorerframe/taskbarlist.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/dlls/explorerframe/taskbarlist.c b/dlls/explorerframe/taskbarlist.c
+index c5715e6..3072c00 100644
+--- a/dlls/explorerframe/taskbarlist.c
++++ b/dlls/explorerframe/taskbarlist.c
+@@ -132,9 +132,10 @@ static HRESULT STDMETHODCALLTYPE taskbar_list_MarkFullscreenWindow(ITaskbarList4
+                                                                    HWND hwnd,
+                                                                    BOOL fullscreen)
+ {
+-    FIXME("iface %p, hwnd %p, fullscreen %s stub!\n", iface, hwnd, (fullscreen)?"true":"false");
++    TRACE("iface %p, hwnd %p, fullscreen %d\n", iface, hwnd, fullscreen);
+ 
+-    return E_NOTIMPL;
++    /* The host window manager handles fullscreen stacking independently of this hint. */
++    return S_OK;
+ }
+ 
+ /* ITaskbarList3 methods */
+-- 
+2.47.3
+

@@ -1,6 +1,32 @@
 # Project status
 
-_Last updated: 2026-11-26_
+_Last updated: 2026-12-23_
+
+RemoteApp drag — patches 0052 and 0053 fix the tested click displacement
+after a long drag. Five round trips over Notepad passed with Character Map,
+including minimize and restore (EXP-096 through EXP-099, R-045).
+Both runtimes matched 25 expectations. Three launch checks passed and
+four skipped. The rebuilt AppImage passed nine additional drag and click
+checks against Server 2022 (EXP-100 and EXP-101). Regular desktop
+retesting passed 19 repaint comparisons and reconnect. The automated
+restore focus timing matched 0051 (EXP-102, R-046).
+
+Desktop repaint investigation — reproduced a maximized size loop on Wine 11.0
+and stale text on the packaged client. Patch 0051 stopped the loop. All 21
+live text comparisons matched and both runtimes produced the 23 expected
+regression outcomes (EXP-089 through EXP-092). The rebuilt AppImage passed
+13 additional live comparisons without tracing (EXP-093).
+
+[RemoteApp issue #3](REMOTEAPP.md) — registration and patch 0047 enable
+session startup. Patches 0048–0050 let published Notepad open automatically
+and paint in the Server 2022 lab. The live test covered typing, moving,
+resizing, menus, Find, minimize, restore, undo, close and a second launch (EXP-082 and EXP-083).
+Both regression runs matched all 22 expectations. Three launch checks passed
+and four skipped (EXP-084). Private AppImage rebuilt with all 50 patches (EXP-085). Notepad and
+Character Map shared one VM session and survived a close and relaunch of
+Notepad in extract-and-run mode (EXP-086).
+Registration now runs during setup and upgrades (ADR-0062). Desktop, direct launch and migration tests passed (EXP-087 and EXP-088). Phase 1 scope is unchanged.
+Two concurrent Notepad windows passed resize and repaint tests in the 51-patch AppImage. Character Map is fixed-size. Both 0050 and 0051 missed a minimize click after a long drag (EXP-094 and EXP-095).
 
 ## Current milestone: M3 (first connection): **first interactive session achieved** (2026-11-14)
 ## Packaging (docs/MSTSC-Wine-Packaging-Implementation-Spec.md v1.1): P0–P6 implemented (2026-11-15)

@@ -20,6 +20,17 @@ WPP=$ROOT/artifacts/wpp-trace
 ACM=$ROOT/artifacts/msacm-pcm-format
 "$ROOT/tests/static/msacm-pcm-format/build.sh" "$ACM" >/dev/null || { echo "MSACM fixture build failed"; exit 1; }
 
+HC=$ROOT/artifacts/high-contrast
+"$ROOT/tests/static/high-contrast/build.sh" "$HC" || { echo "high contrast fixture build failed"; exit 1; }
+
+LW=$ROOT/artifacts/layered-window
+"$ROOT/tests/static/layered-window/build.sh" "$LW" || { echo "layered window fixture build failed"; exit 1; }
+
+DWM=$ROOT/artifacts/dwm-cloaked
+"$ROOT/tests/static/dwm-cloaked/build.sh" "$DWM" || { echo "DWM fixture build failed"; exit 1; }
+TASKBAR=$ROOT/artifacts/taskbar-fullscreen
+"$ROOT/tests/static/taskbar-fullscreen/build.sh" "$TASKBAR" || { echo "Taskbar fixture build failed"; exit 1; }
+
 fails=0
 check() { # name expected(pass|fail) cmd...
     local name=$1 exp=$2; shift 2
@@ -28,6 +39,23 @@ check() { # name expected(pass|fail) cmd...
 }
 exp_fix=pass; [[ $mode == baseline ]] && exp_fix=fail
 check "smoke: cmd /c echo"                     pass "$W" cmd /c echo ok
+# Exit 2 identifies the specific baseline defect. Other failures are unexpected.
+check_baseline_defect() {
+    local name=$1 expected=0 rc=0
+    shift
+    [[ $mode == baseline ]] && expected=2
+    "$@" || rc=$?
+    if [[ $rc == "$expected" ]]; then
+        echo "ok   $name (exit $rc)"
+    else
+        echo "FAIL $name (expected $expected, got $rc)"
+        fails=$((fails+1))
+    fi
+}
+check_baseline_defect "win32u: SPI_GETHIGHCONTRAST scheme" "$W" "$HC/high-contrast.exe"
+check_baseline_defect "win32u: hidden layered window accepts ULW_ALPHA | 0x20" "$W" "$LW/layered-window.exe"
+check_baseline_defect "dwmapi: hidden and shown windows are not cloaked" "$W" "$DWM/dwm-cloaked.exe"
+check_baseline_defect "explorerframe: fullscreen hints for a hidden window" "$W" "$TASKBAR/taskbar-fullscreen.exe"
 check "ntdll: opt-in classic WPP diagnostics" $exp_fix "$ROOT/tests/static/wpp-trace/run.sh" "$W" "$WPP"
 check "msacm32: PCM converter rejects non-PCM input" $exp_fix "$W" "$ACM/msacm-pcm-format.exe"
 check "mui: string from en-US satellite"       $exp_fix "$W" "$FIX/muitest.exe"
@@ -65,6 +93,24 @@ check "kerberos: CredSSP with Kerberos (UPN, realm case, no default realm, memor
 CUP=$ROOT/artifacts/credui-prompt
 "$ROOT/tests/static/credui-prompt/build.sh" "$CUP" >/dev/null 2>&1 || { echo "credui-prompt fixture build failed"; exit 1; }
 check "credui: prompt keeps the user name, wraps long messages, clears the password on re-prompt" $exp_fix "$ROOT/tests/static/credui-prompt/run.sh" "$W" "$CUP"
+if command -v metacity >/dev/null; then
+    MAXSIZE=$ROOT/artifacts/maximized-size
+    "$ROOT/tests/static/maximized-size/build.sh" "$MAXSIZE" || exit 1
+    check_baseline_defect "winex11: constrained maximized window settles" \
+        "$ROOT/tests/static/maximized-size/run.sh" "$W" "$MAXSIZE"
+else
+    echo "SKIP maximized size test needs metacity"
+fi
+if command -v metacity >/dev/null && command -v xdotool >/dev/null; then
+    MOVE=$ROOT/artifacts/layered-move
+    "$ROOT/tests/static/layered-move/build.sh" "$MOVE" || exit 1
+    check_baseline_defect "winex11: layered drag respects WM_MOVING before click" \
+        "$ROOT/tests/static/layered-move/run.sh" "$W" "$MOVE"
+    check_baseline_defect "win32u: RemoteApp drag starts inside the proxy edge" \
+        "$ROOT/tests/static/layered-move/run.sh" "$W" "$MOVE" :12 edge
+else
+    echo "SKIP layered move test needs metacity and xdotool"
+fi
 FSC=$ROOT/artifacts/fullscreen-clip
 "$ROOT/tests/static/fullscreen-clip/build.sh" "$FSC" >/dev/null 2>&1 || { echo "fullscreen-clip fixture build failed"; exit 1; }
 check "winex11: leaving fullscreen releases the pointer grab" $exp_fix "$ROOT/tests/static/fullscreen-clip/run.sh" "$W" "$FSC"

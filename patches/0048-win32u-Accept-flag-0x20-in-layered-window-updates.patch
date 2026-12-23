@@ -1,0 +1,30 @@
+From 72bcd048514e7c6255de92f421b60dc120525594 Mon Sep 17 00:00:00 2001
+From: mstsc-wine <mstsc-wine@localhost>
+Date: Tue, 22 Dec 2026 19:44:16 -0500
+Subject: [PATCH 48/49] win32u: Accept flag 0x20 in layered window updates.
+
+Server 2022 accepts this bit alone and with ULW_ALPHA or ULW_OPAQUE.
+RemoteApp uses it with ULW_ALPHA when drawing the first contents of
+each hidden window. Rejecting it leaves those windows blank.
+Keep the validation for other unknown bits.
+---
+ dlls/win32u/window.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/dlls/win32u/window.c b/dlls/win32u/window.c
+index 4bceb90..9a7a514 100644
+--- a/dlls/win32u/window.c
++++ b/dlls/win32u/window.c
+@@ -2559,7 +2559,8 @@ BOOL WINAPI NtUserUpdateLayeredWindow( HWND hwnd, HDC hdc_dst, const POINT *pts_
+     SIZE offset;
+     BOOL ret = FALSE;
+ 
+-    if (flags & ~(ULW_COLORKEY | ULW_ALPHA | ULW_OPAQUE | ULW_EX_NORESIZE) ||
++    /* Windows also accepts the undocumented 0x20 flag used by RemoteApp. */
++    if (flags & ~(ULW_COLORKEY | ULW_ALPHA | ULW_OPAQUE | ULW_EX_NORESIZE | 0x20) ||
+         !(get_window_long( hwnd, GWL_EXSTYLE ) & WS_EX_LAYERED) ||
+         NtUserGetLayeredWindowAttributes( hwnd, NULL, NULL, NULL ))
+     {
+-- 
+2.47.3
+

@@ -1,0 +1,29 @@
+From 857387c9e9dfe7c2fd48127c8756f631f4af889e Mon Sep 17 00:00:00 2001
+From: mstsc-wine <mstsc-wine@localhost>
+Date: Wed, 23 Dec 2026 00:00:13 -0500
+Subject: [PATCH 52/53] winex11: Use the Win32 move loop for layered custom
+ captions.
+
+Let the application adjust the proposed rectangle in WM_MOVING for a caption drag. Delegating this move to the WM skips the callback.
+---
+ dlls/winex11.drv/window.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/dlls/winex11.drv/window.c b/dlls/winex11.drv/window.c
+index 83f96e1..261b31f 100644
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -3630,6 +3630,10 @@ LRESULT X11DRV_SysCommand( HWND hwnd, WPARAM wparam, LPARAM lparam, const POINT
+     switch (wparam & 0xfff0)
+     {
+     case SC_MOVE:
++        /* Layered windows with a client-drawn caption need WM_MOVING to
++         * adjust the drag rectangle. The WM move loop bypasses it. */
++        if (hittest == HTCAPTION && (NtUserGetWindowLongW( hwnd, GWL_EXSTYLE ) & WS_EX_LAYERED) &&
++            !(NtUserGetWindowLongW( hwnd, GWL_STYLE ) & WS_CAPTION)) goto failed;
+         if (!hittest) dir = _NET_WM_MOVERESIZE_MOVE_KEYBOARD;
+         else dir = _NET_WM_MOVERESIZE_MOVE;
+         break;
+-- 
+2.47.3
+

@@ -1,0 +1,52 @@
+From 4d3f024f2d7b14204a232735479f8ebb95a6a08a Mon Sep 17 00:00:00 2001
+From: mstsc-wine <mstsc-wine@localhost>
+Date: Tue, 22 Dec 2026 23:14:46 -0500
+Subject: [PATCH 51/51] winex11: Avoid repeated maximized geometry corrections.
+
+An application may constrain its client area after receiving the window manager size. Reapplying the same correction on each notification can continuously replace the drawing surface and leave stale pixels. Remember the last rectangle pair while maximized.
+---
+ dlls/winex11.drv/window.c | 15 +++++++++++++++
+ dlls/winex11.drv/x11drv.h |  1 +
+ 2 files changed, 16 insertions(+)
+
+diff --git a/dlls/winex11.drv/window.c b/dlls/winex11.drv/window.c
+index d8d5bf6..83f96e1 100644
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -1806,6 +1806,21 @@ BOOL X11DRV_GetWindowStateUpdates( HWND hwnd, UINT *state_cmd, UINT *swp_flags,
+         *state_cmd = window_update_client_state( data );
+         *swp_flags = window_update_client_config( data );
+         *rect = window_rect_from_visible( &data->rects, data->current_state.rect );
++        /* A maximized application can constrain its window to a smaller size.
++         * The WM still owns the X window geometry. Don't reapply the same
++         * correction on every state notification if the app adjusted it back. */
++        if (*state_cmd || !(data->current_state.net_wm_state & (1 << NET_WM_STATE_MAXIMIZED)) ||
++            !EqualRect( rect, &data->maximized_to ))
++            SetRectEmpty( &data->maximized_from );
++        if (!*state_cmd && *swp_flags && (data->current_state.net_wm_state & (1 << NET_WM_STATE_MAXIMIZED)))
++        {
++            if (EqualRect( &data->rects.window, &data->maximized_from )) *swp_flags = 0;
++            else
++            {
++                data->maximized_from = data->rects.window;
++                data->maximized_to = *rect;
++            }
++        }
+         release_win_data( data );
+     }
+ 
+diff --git a/dlls/winex11.drv/x11drv.h b/dlls/winex11.drv/x11drv.h
+index 17d9bca..e57ee23 100644
+--- a/dlls/winex11.drv/x11drv.h
++++ b/dlls/winex11.drv/x11drv.h
+@@ -692,6 +692,7 @@ struct x11drv_win_data
+     struct window_state desired_state; /* window state tracking the desired / win32 state */
+     struct window_state pending_state; /* window state tracking the pending / requested state */
+     struct window_state current_state; /* window state tracking the current X11 state */
++    RECT maximized_from, maximized_to; /* last geometry correction sent while maximized */
+     unsigned long wm_state_serial;     /* serial of last pending WM_STATE request */
+     unsigned long net_wm_state_serial; /* serial of last pending _NET_WM_STATE request */
+     unsigned long wm_hints_serial;     /* serial of last pending WM_HINTS request */
+-- 
+2.47.3
+

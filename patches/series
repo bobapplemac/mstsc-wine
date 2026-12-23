@@ -44,3 +44,10 @@
 0044-winex11-Match-national-characters-to-the-layout-tabl.patch
 0045-winex11-Use-XKB-key-names-for-the-scancodes-of-keys-.patch
 0046-winex11-Report-keys-consumed-by-Xlib-s-input-method-.patch
+0047-win32u-Return-an-empty-high-contrast-scheme-instead-.patch
+0048-win32u-Accept-flag-0x20-in-layered-window-updates.patch
+0049-dwmapi-Report-uncloaked-windows-for-DWMWA_CLOAKED.patch
+0050-explorerframe-Accept-taskbar-fullscreen-hints.patch
+0051-winex11-Avoid-repeated-maximized-geometry-correction.patch
+0052-winex11-Use-the-Win32-move-loop-for-layered-custom-c.patch
+0053-win32u-Keep-RemoteApp-drag-initiation-inside-the-pro.patch
