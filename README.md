@@ -4,8 +4,9 @@ Run Microsoft's genuine Remote Desktop Connection client (`mstsc.exe` + `mstscax
 on Linux through a purpose-built, isolated Wine runtime. The RDP protocol is
 Microsoft's. There is no FreeRDP, no VM and no remote Windows.
 
-**Status: alpha.** It connects to real Windows hosts and runs full sessions, but it's
-tested on only one Linux desktop so far. Details: [docs/STATUS.md](docs/STATUS.md).
+**Status: alpha.** The client supports full Windows desktop sessions.
+[RemoteApp support](#experimental-remoteapp-support) is experimental.
+See [project status](docs/STATUS.md) for test coverage.
 
 What works with the genuine client:
 - The connection dialog, rendered close to Windows Server 2022.
@@ -31,7 +32,7 @@ Not done or not yet tested:
   KDE Plasma (X11).
 - Servers that *require* NLA.
 - Kerberos with a NetBIOS domain name (`DOMAIN\user` falls back to NTLM).
-- Copying folder trees through the clipboard, and two sessions at once.
+- Copying folder trees through the clipboard, and two independent RDP sessions at once.
 - Dead keys (´ ` ^ …) when IBus or Fcitx is your input method (`XMODIFIERS=@im=ibus` or
   `@im=fcitx`) *and composes accents itself*: the dead key may then do nothing in the
   session. Without IBus/Fcitx (X's own input method, the tested case) accents work, and an
@@ -89,6 +90,43 @@ To update later: `git pull`, then `make install` (it rebuilds first).
 The first build takes 20–40 minutes; later builds are incremental. Details, options, the extra
 packages for `make test`, install and uninstall, and diagnostics:
 [docs/PACKAGING.md](docs/PACKAGING.md).
+
+## Experimental RemoteApp support
+
+RemoteApp opens a published Windows application in its own window on your Linux
+desktop. Ask your administrator for the application's `.rdp` file. A standard
+desktop connection file still opens the full desktop.
+
+If you're upgrading, close existing mstsc-wine sessions, then run `git pull --ff-only`
+and `make install` from your checkout. The launcher registers RemoteApp automatically
+on first use or upgrade. You don't need to run `--enable-remoteapp` or copy
+`rdpinit.exe` or `rdpshell.exe` into Wine.
+
+Open a trusted RemoteApp file with the installed command or the AppImage you built.
+
+```bash
+mstsc "$HOME/Downloads/My App.rdp"
+# Or, from the checkout, without installing
+./artifacts/mstsc-wine-x86_64.AppImage "$HOME/Downloads/My App.rdp"
+```
+
+Keep the published settings intact, including `alternate shell:s:rdpinit.exe` if
+present. Check the application, server and requested redirections before connecting.
+To open another app, wait for the first window to appear, then launch the second
+file from another terminal using the same account, server and Wine prefix.
+
+**Tested scope and limitations**
+
+- Notepad and Character Map ran together in one Windows Server 2022 session on
+  a single X11 display under Metacity. We tested moving, minimizing and restoring
+  both windows and resizing Notepad. Character Map has a fixed size.
+- Other applications, including Acrobat Pro, remain unverified. RemoteApp testing
+  hasn't covered multiple monitors, other window managers, Wayland, connection
+  brokers, gateways or taskbar integration.
+
+See the [RemoteApp testing notes](docs/REMOTEAPP.md) for a step-by-step check
+and [issue #3](https://github.com/bobapplemac/mstsc-wine/issues/3) to share results.
+Omit server names, credentials and raw logs from reports.
 
 ## Quick start (development)
 
